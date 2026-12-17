@@ -49,6 +49,14 @@ with st.sidebar:
     fmt = lambda i: cities[i]["name"]
 
     def endpoint(label, default, key):
+        state = st.session_state
+        saved_key = key + "_endpoint_location"
+        previous = state.get(saved_key, {
+            "mode": "City",
+            "city": default,
+            "lat": float(cities[default]["lat"]),
+            "lon": float(cities[default]["lon"]),
+        })
         mode = st.radio(
             f"{label} input",
             ["City", "Coordinates"] + (["Map center"] if key == "source" else []),
@@ -56,31 +64,41 @@ with st.sidebar:
             key=key + "mode",
             horizontal=True,
         )
+        # Restore the previous location before creating the new mode's widgets.
+        # The snapshot is independent of Streamlit's temporary widget state.
+        if mode != previous["mode"]:
+            if mode == "City":
+                state[key + "city"] = nearest_city(
+                    cities, previous["lat"], previous["lon"]
+                )[0]
+            elif mode == "Coordinates":
+                state[key + "lat"] = previous["lat"]
+                state[key + "lon"] = previous["lon"]
+
         if mode == "Map center":
+            i, lat, lon = central, float(clat), float(clon)
             st.caption(f"Center ({clat:.3f}, {clon:.3f}) → {fmt(central)}")
-            return central
-        if mode == "City":
-            return st.selectbox(
-                label, ids, index=ids.index(default), format_func=fmt, key=key + "city"
+        elif mode == "City":
+            if key + "city" not in state:
+                state[key + "city"] = previous["city"]
+            i = st.selectbox(label, ids, format_func=fmt, key=key + "city")
+            lat, lon = float(cities[i]["lat"]), float(cities[i]["lon"])
+        else:
+            if key + "lat" not in state:
+                state[key + "lat"] = previous["lat"]
+            if key + "lon" not in state:
+                state[key + "lon"] = previous["lon"]
+            lat = st.number_input(
+                f"{label} latitude", min_value=24.0, max_value=50.0,
+                format="%.6f", key=key + "lat",
             )
-        lat = st.number_input(
-            f"{label} latitude",
-            min_value=24.0,
-            max_value=50.0,
-            value=float(cities[default]["lat"]),
-            format="%.6f",
-            key=key + "lat",
-        )
-        lon = st.number_input(
-            f"{label} longitude",
-            min_value=-125.0,
-            max_value=-66.0,
-            value=float(cities[default]["lon"]),
-            format="%.6f",
-            key=key + "lon",
-        )
-        i, dist = nearest_city(cities, lat, lon)
-        st.caption(f"Snapped to {fmt(i)} ({dist*MI_PER_KM:.1f} mi away)")
+            lon = st.number_input(
+                f"{label} longitude", min_value=-125.0, max_value=-66.0,
+                format="%.6f", key=key + "lon",
+            )
+            i, dist = nearest_city(cities, lat, lon)
+            st.caption(f"Snapped to {fmt(i)} ({dist*MI_PER_KM:.1f} mi away)")
+        state[saved_key] = {"mode": mode, "city": i, "lat": lat, "lon": lon}
         return i
 
     source = endpoint("Source", central, "source")
